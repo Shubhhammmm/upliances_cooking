@@ -1,46 +1,62 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useSelector, useDispatch } from 'react-redux'
 import { RootState } from '../store'
-import { startSession, tickSecond, pauseSession, resumeSession, stopCurrentStep, advanceToNext, endSession } from '../slices/sessionSlice'
+import {
+  startSession,
+  tickSecond,
+  pauseSession,
+  resumeSession,
+  stopCurrentStep,
+  advanceToNext,
+  endSession
+} from '../slices/sessionSlice'
 import { Box, Paper, Typography, Button, LinearProgress, Stack, Chip, CircularProgress } from '@mui/material'
 
 function formatMMSS(sec: number) {
-  const m = Math.floor(sec/60).toString().padStart(2,'0')
-  const s = Math.floor(sec%60).toString().padStart(2,'0')
+  const m = Math.floor(sec / 60).toString().padStart(2, '0')
+  const s = Math.floor(sec % 60).toString().padStart(2, '0')
   return `${m}:${s}`
 }
 
-export default function CookPage(){
-  const { id } = useParams<{id:string}>()
+export default function CookPage() {
+  const params = useParams<{ id: string }>()
+  const id = params.id ?? '' // ✅ ensures id is always a string
   const navigate = useNavigate()
-  const recipes = useSelector((s:RootState)=>s.recipes)
-  const session = useSelector((s:RootState)=>s.session)
+  const recipes = useSelector((s: RootState) => s.recipes)
+  const session = useSelector((s: RootState) => s.session)
   const dispatch = useDispatch()
-  const recipe = recipes.find(r=>r.id===id)
+  const recipe = recipes.find((r) => r.id === id)
   const sess = id ? session.byRecipeId[id] : undefined
   const [tickRunning, setTickRunning] = useState(false)
   const tickRef = useRef<number | null>(null)
 
-  const totalDurationSec = recipe ? recipe.steps.reduce((sum,s)=>sum + s.durationMinutes*60,0) : 0
+  const totalDurationSec = recipe
+    ? recipe.steps.reduce((sum, s) => sum + s.durationMinutes * 60, 0)
+    : 0
 
-  useEffect(()=> {
+  // Initialize session
+  useEffect(() => {
     if (!id || !recipe) return
     if (!sess) {
-      // start session
       const first = recipe.steps[0]
-      const stepSec = first.durationMinutes*60
-      dispatch(startSession({ recipeId: id, stepRemainingSec: stepSec, overallRemainingSec: totalDurationSec }))
+      const stepSec = first.durationMinutes * 60
+      dispatch(
+        startSession({
+          recipeId: id,
+          stepRemainingSec: stepSec,
+          overallRemainingSec: totalDurationSec
+        })
+      )
     }
   }, [id, recipe])
 
-  // tick handler
-  useEffect(()=> {
+  // Tick handler
+  useEffect(() => {
     if (!id) return
-    function tick(){
+    function tick() {
       const s = session.byRecipeId[id]
-      if (!s) return
-      if (!s.isRunning) return
+      if (!s || !s.isRunning) return
       dispatch(tickSecond({ recipeId: id, deltaSec: 1 }))
     }
     if (sess && sess.isRunning) {
@@ -51,11 +67,13 @@ export default function CookPage(){
       tickRef.current = null
       setTickRunning(false)
     }
-    return ()=> { if (tickRef.current) window.clearInterval(tickRef.current) }
+    return () => {
+      if (tickRef.current) window.clearInterval(tickRef.current)
+    }
   }, [session.byRecipeId, id, sess?.isRunning])
 
-  // auto-advance when stepRemainingSec hits 0
-  useEffect(()=> {
+  // Auto-advance
+  useEffect(() => {
     if (!id || !recipe) return
     const s = session.byRecipeId[id]
     if (!s) return
@@ -63,9 +81,13 @@ export default function CookPage(){
       const nextIndex = s.currentStepIndex + 1
       if (nextIndex < recipe.steps.length) {
         const nextStep = recipe.steps[nextIndex]
-        dispatch(advanceToNext({ recipeId: id, nextStepRemainingSec: nextStep.durationMinutes*60 }))
+        dispatch(
+          advanceToNext({
+            recipeId: id,
+            nextStepRemainingSec: nextStep.durationMinutes * 60
+          })
+        )
       } else {
-        // end
         dispatch(endSession(id))
         alert('Recipe completed!')
         navigate('/recipes')
@@ -81,10 +103,13 @@ export default function CookPage(){
   const stepElapsed = Math.max(0, stepDurationSec - sess.stepRemainingSec)
   const stepProgress = Math.round((stepElapsed / stepDurationSec) * 100)
   const overallElapsed = totalDurationSec - sess.overallRemainingSec
-  const overallProgress = totalDurationSec === 0 ? 0 : Math.round((overallElapsed / totalDurationSec) * 100)
+  const overallProgress =
+    totalDurationSec === 0
+      ? 0
+      : Math.round((overallElapsed / totalDurationSec) * 100)
 
   return (
-    <Paper sx={{ p:2 }}>
+    <Paper sx={{ p: 2 }}>
       <Stack spacing={2}>
         <Stack direction="row" justifyContent="space-between">
           <div>
@@ -92,23 +117,46 @@ export default function CookPage(){
             <Chip label={recipe.difficulty} />
           </div>
           <div>
-            <Button onClick={()=> dispatch(pauseSession(id!))} disabled={!sess.isRunning}>Pause</Button>
-            <Button onClick={()=> dispatch(resumeSession(id!))} disabled={sess.isRunning}>Resume</Button>
-            <Button onClick={()=> dispatch(stopCurrentStep({recipeId: id!}))}>STOP</Button>
+            <Button
+              onClick={() => id && dispatch(pauseSession(id))}
+              disabled={!sess.isRunning}
+            >
+              Pause
+            </Button>
+            <Button
+              onClick={() => id && dispatch(resumeSession(id))}
+              disabled={sess.isRunning}
+            >
+              Resume
+            </Button>
+            <Button
+              onClick={() => id && dispatch(stopCurrentStep({ recipeId: id }))}
+            >
+              STOP
+            </Button>
           </div>
         </Stack>
 
         <Box>
-          <Typography>Step {sess.currentStepIndex + 1} of {recipe.steps.length}</Typography>
+          <Typography>
+            Step {sess.currentStepIndex + 1} of {recipe.steps.length}
+          </Typography>
           <Typography variant="h6">{currentStep.description}</Typography>
-          <Stack direction="row" spacing={2} alignItems="center" sx={{ mt:1 }}>
+          <Stack direction="row" spacing={2} alignItems="center" sx={{ mt: 1 }}>
             <CircularProgress variant="determinate" value={stepProgress} />
             <Typography>{formatMMSS(sess.stepRemainingSec)}</Typography>
           </Stack>
 
-          <Typography sx={{ mt:2 }}>Timeline</Typography>
-          <LinearProgress variant="determinate" value={overallProgress} sx={{ height:10, borderRadius:2 }} />
-          <Typography>Overall remaining: {formatMMSS(sess.overallRemainingSec)} · {overallProgress}%</Typography>
+          <Typography sx={{ mt: 2 }}>Timeline</Typography>
+          <LinearProgress
+            variant="determinate"
+            value={overallProgress}
+            sx={{ height: 10, borderRadius: 2 }}
+          />
+          <Typography>
+            Overall remaining: {formatMMSS(sess.overallRemainingSec)} ·{' '}
+            {overallProgress}%
+          </Typography>
         </Box>
       </Stack>
     </Paper>
